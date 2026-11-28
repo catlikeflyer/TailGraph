@@ -1,11 +1,13 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   Activity,
+  AlertOctagon,
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
   FastForward,
+  Gauge,
   Globe,
   Layers,
   Plane,
@@ -14,6 +16,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Terminal,
 } from 'lucide-react';
 import {
   getCatalog,
@@ -36,20 +39,20 @@ import type {
 const FEATURE_LABELS: Record<string, string> = {
   prev_leg_arr_delay_min: 'Prev Leg Arrival Delay (min)',
   turnaround_slack_min: 'Scheduled Turnaround Slack (min)',
-  effective_slack_min: 'Effective Slack (sched_dep − prev_est_arr)',
+  effective_slack_min: 'Effective Slack (ETD − Prev ETA)',
   leg_number_of_day: 'Rotation Leg # of Day',
   origin_inbound_delay_rate_1h: 'Origin 1h Inbound Delay Rate',
-  origin_congestion_ratio: 'Origin Congestion Ratio (vs median)',
-  dest_congestion_ratio: 'Dest Congestion Ratio (vs median)',
+  origin_congestion_ratio: 'Origin Congestion Ratio (vs med)',
+  dest_congestion_ratio: 'Dest Congestion Ratio (vs med)',
   sched_block_min: 'Scheduled Block Duration (min)',
   hour_of_day: 'Departure Hour (UTC)',
   day_of_week: 'Day of Week (ISO 1–7)',
 };
 
-function formatUtcHm(iso: string): string {
+function formatZuluHm(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`;
 }
 
 function formatSignedMin(val: number): string {
@@ -78,52 +81,84 @@ function computeIntervalVars(p10: number, p50: number, p90: number): React.CSSPr
   } as React.CSSProperties;
 }
 
-function riskBadgeMeta(tier: RiskTier): { label: string; className: string; barColor: string } {
+function riskBadgeMeta(tier: RiskTier): {
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  stripBorder: string;
+  barColor: string;
+  textColor: string;
+} {
   switch (tier) {
     case 'severe':
       return {
-        label: 'Severe Cascade',
-        className: 'bg-rose-50 text-rose-800 border-rose-200',
-        barColor: 'bg-rose-500/30 border-rose-500',
+        label: 'SEVERE CASCADE',
+        shortLabel: 'SEVERE',
+        badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-400/50',
+        stripBorder: 'border-l-rose-500',
+        barColor: 'bg-rose-500/35 border-rose-400',
+        textColor: 'text-rose-300',
       };
     case 'high':
       return {
-        label: 'High Risk',
-        className: 'bg-amber-50 text-amber-900 border-amber-200',
-        barColor: 'bg-amber-500/30 border-amber-500',
+        label: 'HIGH RISK',
+        shortLabel: 'HIGH',
+        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-400/50',
+        stripBorder: 'border-l-amber-400',
+        barColor: 'bg-amber-500/35 border-amber-400',
+        textColor: 'text-amber-300',
       };
     case 'moderate':
       return {
-        label: 'Elevated',
-        className: 'bg-sky-50 text-sky-900 border-sky-200',
-        barColor: 'bg-sky-500/30 border-sky-500',
+        label: 'ELEVATED',
+        shortLabel: 'ELEV',
+        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-400/50',
+        stripBorder: 'border-l-sky-400',
+        barColor: 'bg-sky-500/35 border-sky-400',
+        textColor: 'text-sky-300',
       };
     default:
       return {
-        label: 'Nominal',
-        className: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-        barColor: 'bg-emerald-500/30 border-emerald-500',
+        label: 'NOMINAL',
+        shortLabel: 'NOM',
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/50',
+        stripBorder: 'border-l-emerald-400',
+        barColor: 'bg-emerald-500/35 border-emerald-400',
+        textColor: 'text-emerald-300',
       };
   }
 }
 
-function slackBadgeMeta(status: SlackStatus): { label: string; className: string } {
+function slackBadgeMeta(status: SlackStatus): {
+  label: string;
+  badgeClass: string;
+  containerClass: string;
+} {
   if (status === 'deficit') {
     return {
-      label: 'Slack Deficit',
-      className: 'bg-rose-50 text-rose-800 border-rose-200',
+      label: 'DEFICIT',
+      badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-400/50',
+      containerClass: 'hazard-stripe-deficit border-rose-500/40',
     };
   }
   if (status === 'tight') {
     return {
-      label: 'Tight Buffer',
-      className: 'bg-amber-50 text-amber-900 border-amber-200',
+      label: 'TIGHT',
+      badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-400/50',
+      containerClass: 'hazard-stripe-tight border-amber-500/40',
     };
   }
   return {
-    label: 'Healthy Slack',
-    className: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+    label: 'NOMINAL',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/45',
+    containerClass: 'bg-[#090e15] border-[#1f2d40]',
   };
+}
+
+function statusDisplayLabel(status: LegRiskScore['status']): string {
+  if (status === 'en_route') return 'AIRBORNE';
+  if (status === 'landed') return 'LANDED';
+  return 'SCHEDULED';
 }
 
 export default function App() {
@@ -222,7 +257,7 @@ export default function App() {
     e.preventDefault();
     const raw = query.trim().toUpperCase();
     if (!raw) {
-      setSearchError('Enter a tail registration (e.g., XA-AMX, N841TG), flight (AM680), or hub IATA (MEX, ICN, LHR).');
+      setSearchError('Enter a tail registration (XA-AMX, N841TG), flight ID (AM680), or hub IATA (MEX, ICN, LHR).');
       searchInputRef.current?.focus();
       return;
     }
@@ -275,7 +310,7 @@ export default function App() {
       setStatusAnnouncement(`Loaded flight ${flResp.flight_id} on tail ${flResp.tail_num}`);
     } catch {
       setSearchError(
-        `No tail, flight, or hub matched "${raw}". Try XA-AMX, HL7644, G-XWBA, N841TG, AM680, MEX, ICN, or LHR.`,
+        `NO MATCH FOR "${raw}" — TRY XA-AMX, HL7644, G-XWBA, N841TG, AM680, MEX, ICN, OR LHR.`,
       );
       searchInputRef.current?.focus();
     }
@@ -300,7 +335,7 @@ export default function App() {
       });
       if (resp.chain) setChain(resp.chain);
       if (resp.hub) setHub(resp.hub);
-      setStatusAnnouncement(`Simulation clock updated to ${formatUtcHm(resp.reference_clock_utc)}`);
+      setStatusAnnouncement(`Simulation clock updated to ${formatZuluHm(resp.reference_clock_utc)}`);
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Unable to advance replay clock.');
     } finally {
@@ -309,42 +344,77 @@ export default function App() {
   }
 
   const selectedLeg: LegRiskScore | null = chain?.legs[selectedLegIdx] ?? chain?.legs[0] ?? null;
+  const activeZulu = chain?.reference_clock_utc ?? catalog?.reference_clock_utc;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="occ-canvas min-h-screen flex flex-col text-[#e6edf6]">
       {/* Live polite status region for screen readers */}
       <div role="status" aria-live="polite" className="sr-only">
         {statusAnnouncement}
       </div>
 
-      {/* Top Navigation & Mode Switcher */}
-      <header className="sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-black/[0.07]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      {/* Avionics Top Annunciator Bar */}
+      <header className="sticky top-0 z-20 bg-[#080d14]/95 backdrop-blur-md border-b border-[#1f2d40]">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          {/* Brand & System Designation */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#1d1d1f] text-white flex items-center justify-center shadow-xs">
-              <Plane className="w-4 h-4" aria-hidden="true" />
+            <div className="w-9 h-9 rounded-sm bg-[#0f1926] border border-sky-400/40 flex items-center justify-center relative">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-5 h-5 text-sky-400"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" strokeOpacity="0.35" strokeDasharray="3 2" />
+                <path d="M12 3v3M12 18v3M3 12h3M18 12h3" strokeOpacity="0.45" />
+                <path d="M12 6.5l1.6 4.2 3.9 1.3-3.9 1.1-1.6 4.4-1.6-4.4-3.9-1.1 3.9-1.3L12 6.5z" fill="currentColor" fillOpacity="0.22" />
+              </svg>
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-[#1d1d1f] leading-tight">
-                TailGraph
-              </h1>
-              <p className="text-xs text-[#515154]">
-                Trained on US BTS · Route-Agnostic Global Rotation Risk
+              <div className="flex items-center gap-2">
+                <h1 className="font-mono-tech text-base font-bold tracking-[0.14em] uppercase text-[#e6edf6] leading-none">
+                  TAILGRAPH
+                </h1>
+                <span className="font-mono-tech text-[10px] font-semibold tracking-[0.12em] uppercase px-1.5 py-0.5 rounded-xs bg-sky-500/15 text-sky-300 border border-sky-400/35">
+                  OCC // ROTATION RISK
+                </span>
+              </div>
+              <p className="text-[11px] text-[#94a3b8] mt-0.5 tracking-wide">
+                US BTS Scale-Invariant Model · Global Zero-Shot Tail Propagation
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-neutral-100 text-[#515154] border border-black/[0.06]">
-              {mode === 'live' ? (
-                <Radio className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-              ) : (
-                <Clock className="w-3.5 h-3.5 text-[#0071e3]" aria-hidden="true" />
-              )}
-              {chain?.provider_label ?? 'Loading feed…'}
-            </span>
+          {/* Right Avionics Telemetry: Zulu Chronometer + Datalink + Live Switch */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {activeZulu && (
+              <div
+                className="mfd-inset px-2.5 py-1 rounded-xs flex items-center gap-2"
+                aria-label={`Reference Zulu time ${formatZuluHm(activeZulu)}`}
+              >
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#94a3b8]">
+                  ZULU
+                </span>
+                <span className="font-mono-tech text-sm font-semibold text-amber-300 tracking-wider">
+                  {formatZuluHm(activeZulu)}
+                </span>
+              </div>
+            )}
 
-            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-black/[0.07]">
+            <div className="mfd-inset px-2.5 py-1 rounded-xs inline-flex items-center gap-1.5 font-mono-tech text-[11px] text-[#cbd5e1]">
+              {mode === 'live' ? (
+                <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+              )}
+              <span className="uppercase tracking-wider">
+                {chain?.provider_label ?? 'SYNCING DATALINK…'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-3 py-1 rounded-xs bg-[#111926] border border-[#3b516e]">
               <input
                 id={modeSwitchId}
                 name="global_live_mode"
@@ -359,26 +429,42 @@ export default function App() {
                 }}
                 {...({ switch: '' } as Record<string, unknown>)}
               />
-              <label htmlFor={modeSwitchId} className="text-sm font-medium text-[#1d1d1f] cursor-pointer select-none">
-                Global Live Mode
+              <label
+                htmlFor={modeSwitchId}
+                className="font-mono-tech text-xs font-medium uppercase tracking-wider text-[#e6edf6] cursor-pointer select-none"
+              >
+                LIVE ADS-B
               </label>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Search & Quick Presets */}
-        <section aria-label="Search and quick rotation presets" className="bg-white rounded-2xl p-5 border border-black/[0.07] shadow-2xs space-y-4">
+      <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+        {/* FMC / Dispatch Command Strip */}
+        <section
+          aria-label="Dispatch lookup and fleet presets"
+          className="mfd-panel rounded-sm p-4 space-y-3.5"
+        >
           <search>
             <form action="/search" method="GET" onSubmit={handleSearchSubmit} noValidate className="space-y-2">
-              <label htmlFor={searchInputId} className="block text-sm font-medium text-[#1d1d1f]">
-                Inspect tail registration, flight number, or global airport hub
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={searchInputId}
+                  className="font-mono-tech text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94a3b8] inline-flex items-center gap-1.5"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                  DISPATCH QUERY // TAIL REG · FLIGHT ID · HUB IATA
+                </label>
+                <span className="hidden sm:inline font-mono-tech text-[10px] uppercase tracking-widest text-[#7c8ea6]">
+                  ZERO CARRIER / AIRPORT ID LEAKAGE
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
                   <Search
-                    className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-sky-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -397,32 +483,40 @@ export default function App() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="search"
-                    placeholder="e.g., XA-AMX, HL7644, G-XWBA, N841TG, AM680, MEX, ICN, LHR"
-                    className="search-field-input w-full pl-10 pr-4 rounded-xl bg-[#f5f5f7] border border-neutral-400 text-[#1d1d1f] placeholder:text-neutral-500 transition"
+                    placeholder="XA-AMX, HL7644, G-XWBA, N841TG, AM680, MEX, ICN, LHR"
+                    className="search-field-input w-full pl-10 pr-4 rounded-xs bg-[#070b10] border border-[#3b516e] focus:border-sky-400 text-[#e6edf6] placeholder:text-[#64748b] uppercase tracking-wider transition"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="tap-target px-6 rounded-xl bg-[#0071e3] hover:bg-[#0062c4] text-white font-medium text-sm transition cursor-pointer disabled:opacity-60"
+                  className="tap-target px-6 rounded-xs bg-sky-500 hover:bg-sky-400 text-[#04111d] font-mono-tech font-bold uppercase tracking-[0.12em] text-xs transition cursor-pointer disabled:opacity-60 border border-sky-300/60"
                 >
-                  Inspect
+                  {loading ? 'SYNCING…' : 'EXEC INSPECT'}
                 </button>
               </div>
+
               <p
                 id={searchHelpId}
-                className={`text-xs ${searchError ? 'text-rose-700 font-medium' : 'text-[#515154]'}`}
+                className={`font-mono-tech text-[11px] flex items-center gap-1.5 ${
+                  searchError ? 'text-rose-300 font-medium' : 'text-[#94a3b8]'
+                }`}
               >
-                {searchError ??
-                  'Trained exclusively on scale-invariant US BTS turnaround & congestion ratios — zero airport or carrier IDs.'}
+                {searchError && <AlertOctagon className="w-3.5 h-3.5 shrink-0 text-rose-400" aria-hidden="true" />}
+                <span>
+                  {searchError ??
+                    'Scale-invariant US BTS turnaround & congestion ratios — generalizes zero-shot to any global hub.'}
+                </span>
               </p>
             </form>
           </search>
 
-          {/* Showcase Tails + Global Hub Switcher */}
-          <div className="pt-2 border-t border-black/[0.05] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Active Fleet Presets & Sector Hubs */}
+          <div className="pt-3 border-t border-[#1a2636] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-[#515154] mr-1">Rotations:</span>
+              <span className="font-mono-tech text-[10px] font-semibold uppercase tracking-[0.14em] text-[#94a3b8] mr-1">
+                FLEET:
+              </span>
               {(catalog?.featured_tails ?? []).map((ft) => {
                 const isSelected = ft.tail_num === activeTail;
                 return (
@@ -434,21 +528,23 @@ export default function App() {
                       setActiveHub(ft.primary_hub);
                       setSearchError(null);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer border ${
+                    className={`font-mono-tech px-2.5 py-1.5 rounded-xs text-xs font-medium transition cursor-pointer border ${
                       isSelected
-                        ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
-                        : 'bg-[#f5f5f7] text-[#1d1d1f] border-transparent hover:border-neutral-300'
+                        ? 'bg-sky-500/20 text-sky-200 border-sky-400 border-b-2 border-b-sky-300'
+                        : 'bg-[#090e15] text-[#cbd5e1] border-[#26364d] hover:border-[#4c678a] hover:bg-[#111926]'
                     }`}
                   >
-                    {ft.tail_num} · {ft.primary_hub}
+                    {ft.tail_num}
+                    <span className="text-[#7c8ea6] ml-1.5">{ft.primary_hub}</span>
                   </button>
                 );
               })}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-[#515154] mr-1 inline-flex items-center gap-1">
-                <Globe className="w-3.5 h-3.5" aria-hidden="true" /> Hubs:
+              <span className="font-mono-tech text-[10px] font-semibold uppercase tracking-[0.14em] text-[#94a3b8] mr-1 inline-flex items-center gap-1">
+                <Globe className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                SECTORS:
               </span>
               {(catalog?.supported_hubs ?? ['MEX', 'ICN', 'LHR', 'NRT', 'YYZ', 'ORD', 'ATL']).map((iata) => {
                 const isHub = iata === activeHub;
@@ -460,10 +556,10 @@ export default function App() {
                       setActiveHub(iata);
                       setSearchError(null);
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums transition cursor-pointer border ${
+                    className={`font-mono-tech px-2.5 py-1 rounded-xs text-xs font-semibold tracking-wider transition cursor-pointer border ${
                       isHub
-                        ? 'bg-[#0071e3] text-white border-[#0071e3]'
-                        : 'bg-white text-[#515154] border-black/[0.1] hover:border-neutral-400'
+                        ? 'bg-amber-500/20 text-amber-200 border-amber-400'
+                        : 'bg-[#090e15] text-[#94a3b8] border-[#26364d] hover:text-[#e6edf6] hover:border-[#4c678a]'
                     }`}
                   >
                     {iata}
@@ -474,29 +570,32 @@ export default function App() {
           </div>
         </section>
 
-        {/* Replay Clock Controls (visible in Replay Mode) */}
+        {/* Replay Chronometer Control Strip */}
         {mode === 'replay' && chain && (
           <section
             aria-label="Disruption day replay clock"
-            className="bg-white rounded-2xl px-5 py-3.5 border border-black/[0.07] shadow-2xs flex flex-wrap items-center justify-between gap-4"
+            className="mfd-panel rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#0071e3]" aria-hidden="true" />
-                <span className="text-xs uppercase tracking-wider font-semibold text-[#515154]">
-                  Replay Clock
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] font-semibold text-sky-300 px-1.5 py-0.5 rounded-xs bg-sky-500/15 border border-sky-400/35">
+                  SIM CHRONO
                 </span>
-                <span className="text-base font-semibold tabular-nums text-[#1d1d1f]">
-                  {formatUtcHm(chain.reference_clock_utc)}
+                <span className="font-mono-tech text-base font-bold text-amber-300 tracking-wider">
+                  {formatZuluHm(chain.reference_clock_utc)}
                 </span>
               </div>
               {fleetCounts && (
-                <div className="flex items-center gap-3 text-xs text-[#515154] tabular-nums">
-                  <span>{fleetCounts.landed} landed</span>
-                  <span>·</span>
-                  <span>{fleetCounts.enRoute} en route</span>
-                  <span>·</span>
-                  <span>{fleetCounts.scheduled} scheduled</span>
+                <div className="flex items-center gap-3 font-mono-tech text-xs text-[#94a3b8] border-l border-[#1f2d40] pl-4">
+                  <span>
+                    LND <strong className="text-emerald-300">{fleetCounts.landed}</strong>
+                  </span>
+                  <span>
+                    AIR <strong className="text-sky-300">{fleetCounts.enRoute}</strong>
+                  </span>
+                  <span>
+                    SKD <strong className="text-[#e6edf6]">{fleetCounts.scheduled}</strong>
+                  </span>
                 </div>
               )}
             </div>
@@ -506,77 +605,100 @@ export default function App() {
                 type="button"
                 disabled={stepping}
                 onClick={() => handleStepClock(-90, false)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-[#f5f5f7] hover:bg-neutral-200/80 text-[#1d1d1f] transition cursor-pointer disabled:opacity-50"
+                className="font-mono-tech inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs text-xs font-medium bg-[#111926] hover:bg-[#192538] text-[#e6edf6] border border-[#3b516e] transition cursor-pointer disabled:opacity-50"
               >
-                <Rewind className="w-3.5 h-3.5" aria-hidden="true" />
-                −90m
+                <Rewind className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                −90M
               </button>
               <button
                 type="button"
                 disabled={stepping}
                 onClick={() => handleStepClock(90, false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#1d1d1f] hover:bg-neutral-800 text-white transition cursor-pointer disabled:opacity-50"
+                className="font-mono-tech inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xs text-xs font-bold bg-amber-400 hover:bg-amber-300 text-[#090d14] border border-amber-300 transition cursor-pointer disabled:opacity-50"
               >
                 <FastForward className="w-3.5 h-3.5" aria-hidden="true" />
-                Step +90m
+                STEP +90M
               </button>
               <button
                 type="button"
                 disabled={stepping}
                 onClick={() => handleStepClock(0, true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white border border-black/[0.12] hover:bg-neutral-50 text-[#515154] transition cursor-pointer disabled:opacity-50"
+                className="font-mono-tech inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs text-xs font-medium bg-[#090e15] border border-[#2d4059] hover:border-[#4c678a] text-[#cbd5e1] transition cursor-pointer disabled:opacity-50"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                Reset
+                RST
               </button>
             </div>
           </section>
         )}
 
-        {/* Aircraft Rotation Timeline (`Leg 1 -> Leg 2 -> Leg 3`) */}
+        {/* Aircraft Rotation Flight Progress Strips */}
         {chain && (
-          <section aria-labelledby="rotation-heading" className="bg-white rounded-2xl p-5 sm:p-6 border border-black/[0.07] shadow-2xs space-y-5">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-black/[0.06]">
+          <section aria-labelledby="rotation-heading" className="mfd-panel rounded-sm p-4 sm:p-5 space-y-4">
+            {/* Tail Header & Summary Instruments */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3.5 border-b border-[#1a2636]">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 id="rotation-heading" className="text-xl font-semibold tracking-tight text-[#1d1d1f] tabular-nums">
-                    Tail {chain.tail_num}
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#94a3b8]">
+                    TAIL REG
+                  </span>
+                  <h2
+                    id="rotation-heading"
+                    className="font-mono-tech text-2xl font-bold tracking-wider text-[#e6edf6]"
+                  >
+                    {chain.tail_num}
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#f5f5f7] text-[#515154]">
+                  <span className="font-mono-tech px-2 py-0.5 rounded-xs text-xs font-medium bg-[#121c2a] text-[#cbd5e1] border border-[#2a3b52]">
                     {chain.carrier} · {chain.aircraft_type}
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-[#0071e3]">
-                    {chain.total_legs} Legs
+                  <span className="font-mono-tech px-2 py-0.5 rounded-xs text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-400/35">
+                    {chain.total_legs} SECTORS
                   </span>
                 </div>
-                <p className="text-sm text-[#515154] mt-1">{chain.headline}</p>
+                <p className="text-xs sm:text-sm text-[#94a3b8] mt-1">{chain.headline}</p>
               </div>
 
-              <dl className="grid grid-cols-3 gap-4 sm:gap-6 text-right tabular-nums">
-                <div>
-                  <dt className="text-xs text-[#515154]">Peak P(&gt;15m)</dt>
-                  <dd className="text-lg font-semibold text-[#1d1d1f]">
+              <dl className="grid grid-cols-3 gap-2.5 sm:gap-3 font-mono-tech">
+                <div className="mfd-inset px-3 py-2 rounded-xs min-w-[104px]">
+                  <dt className="text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">PEAK P(&gt;15M)</dt>
+                  <dd
+                    className={`text-lg font-bold mt-0.5 ${
+                      chain.max_prob_delay_15 >= 0.65
+                        ? 'text-rose-300'
+                        : chain.max_prob_delay_15 >= 0.4
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                    }`}
+                  >
                     {Math.round(chain.max_prob_delay_15 * 100)}%
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-[#515154]">Peak P(&gt;45m)</dt>
-                  <dd className="text-lg font-semibold text-[#1d1d1f]">
+                <div className="mfd-inset px-3 py-2 rounded-xs min-w-[104px]">
+                  <dt className="text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">PEAK P(&gt;45M)</dt>
+                  <dd
+                    className={`text-lg font-bold mt-0.5 ${
+                      chain.max_prob_delay_45 >= 0.35
+                        ? 'text-rose-300'
+                        : chain.max_prob_delay_45 >= 0.2
+                          ? 'text-amber-300'
+                          : 'text-sky-300'
+                    }`}
+                  >
                     {Math.round(chain.max_prob_delay_45 * 100)}%
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-[#515154]">Slack Absorbed</dt>
-                  <dd className="text-lg font-semibold text-emerald-700">
+                <div className="mfd-inset px-3 py-2 rounded-xs min-w-[104px]">
+                  <dt className="text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">ABSORBED</dt>
+                  <dd className="text-lg font-bold text-emerald-300 mt-0.5">
                     {Math.round(chain.total_slack_absorbed_min)}m
                   </dd>
                 </div>
               </dl>
             </div>
 
-            {/* Horizontal Leg Chain with Turnaround Slack Connectors */}
+            {/* Horizontal ATC Flight Progress Strip Chain */}
             <div className="overflow-x-auto pb-2">
-              <ol className="flex items-stretch gap-3 min-w-max">
+              <ol className="flex items-stretch gap-2.5 min-w-max">
                 {chain.legs.map((leg, idx) => {
                   const isSelected = idx === selectedLegIdx;
                   const riskMeta = riskBadgeMeta(leg.risk_tier);
@@ -584,105 +706,133 @@ export default function App() {
                   const barVars = computeIntervalVars(leg.p10_delay_min, leg.p50_delay_min, leg.p90_delay_min);
 
                   return (
-                    <li key={leg.flight_id} className="flex items-center gap-3">
+                    <li key={leg.flight_id} className="flex items-stretch gap-2.5">
+                      {/* Ground Turnaround Connector */}
                       {idx > 0 && (
                         <div
-                          className="w-36 shrink-0 rounded-xl bg-[#f5f5f7] border border-black/[0.06] p-3 flex flex-col justify-center items-center text-center space-y-1.5"
+                          className={`w-36 shrink-0 rounded-xs border p-2.5 flex flex-col justify-center items-center text-center space-y-1.5 ${slackMeta.containerClass}`}
                           aria-label={`Turnaround before Leg ${leg.leg_number}`}
                         >
+                          <span className="font-mono-tech text-[9px] uppercase tracking-[0.16em] text-[#94a3b8]">
+                            GROUND TURN
+                          </span>
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${slackMeta.className}`}
+                            className={`font-mono-tech inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs text-[10px] font-bold tracking-wider border ${slackMeta.badgeClass}`}
                           >
                             {leg.slack_status === 'deficit' ? (
+                              <AlertOctagon className="w-3 h-3" aria-hidden="true" />
+                            ) : leg.slack_status === 'tight' ? (
                               <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                             ) : (
                               <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                             )}
                             {slackMeta.label}
                           </span>
-                          <div className="text-xs font-semibold text-[#1d1d1f] tabular-nums">
-                            {Math.round(leg.effective_slack_min)}m eff slack
+                          <div className="font-mono-tech text-xs font-bold text-[#e6edf6]">
+                            {Math.round(leg.effective_slack_min)}m EFF
                           </div>
-                          <div className="text-[11px] text-[#515154] tabular-nums">
-                            {Math.round(leg.turnaround_slack_min)}m sched · {Math.round(leg.absorbed_delay_min)}m absorbed
+                          <div className="font-mono-tech text-[10px] text-[#94a3b8] leading-tight">
+                            {Math.round(leg.turnaround_slack_min)}m SKD · {Math.round(leg.absorbed_delay_min)}m ABS
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-neutral-400" aria-hidden="true" />
+                          <ArrowRight className="w-3.5 h-3.5 text-sky-400/70" aria-hidden="true" />
                         </div>
                       )}
 
+                      {/* ATC Flight Progress Strip Card */}
                       <button
                         type="button"
                         onClick={() => handleSelectLeg(idx, leg)}
                         aria-pressed={isSelected}
-                        className={`w-72 text-left rounded-2xl p-4 transition cursor-pointer border flex flex-col justify-between space-y-3.5 ${
+                        className={`w-[300px] text-left rounded-xs p-3.5 transition cursor-pointer border border-l-4 flex flex-col justify-between space-y-3 ${riskMeta.stripBorder} ${
                           isSelected
-                            ? 'bg-white border-[#0071e3] ring-2 ring-[#0071e3]/20 shadow-sm'
-                            : 'bg-[#fafafa] hover:bg-white border-black/[0.08]'
+                            ? 'bg-[#131e2e] border-sky-400 ring-1 ring-sky-400/40'
+                            : 'bg-[#0b111a] border-[#223044] hover:bg-[#101825] hover:border-[#3b516e]'
                         }`}
                       >
-                        <div className="space-y-2">
+                        {/* Top Strip Header */}
+                        <div className="space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-[#515154]">
-                              Leg {leg.leg_number} · {leg.flight_id}
+                            <span className="font-mono-tech text-xs font-bold tracking-wider text-sky-300">
+                              L{String(leg.leg_number).padStart(2, '0')} · {leg.flight_id}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${riskMeta.className}`}
+                              className={`font-mono-tech inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs text-[10px] font-bold tracking-wider border ${
+                                leg.status === 'landed'
+                                  ? 'bg-[#162030] text-[#cbd5e1] border-[#334763]'
+                                  : riskMeta.badgeClass
+                              }`}
                             >
-                              {leg.status === 'landed' ? 'Landed' : riskMeta.label}
+                              {leg.status !== 'landed' && leg.risk_tier === 'severe' && (
+                                <AlertOctagon className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              {leg.status !== 'landed' && leg.risk_tier === 'high' && (
+                                <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              {leg.status === 'landed' ? 'LANDED' : riskMeta.label}
                             </span>
                           </div>
 
-                          <div className="flex items-baseline justify-between">
-                            <div className="text-lg font-semibold text-[#1d1d1f] flex items-center gap-1.5">
-                              <span>{leg.origin}</span>
-                              <ArrowRight className="w-4 h-4 text-neutral-400" aria-hidden="true" />
-                              <span>{leg.dest}</span>
+                          {/* Route Vector */}
+                          <div className="flex items-center justify-between gap-2 py-1 border-y border-[#1a2636]">
+                            <div className="flex items-center gap-2 font-mono-tech">
+                              <span className="text-xl font-bold tracking-wider text-[#e6edf6]">
+                                {leg.origin}
+                              </span>
+                              <div className="flex items-center gap-1 text-sky-400/80" aria-hidden="true">
+                                <span className="w-4 h-px bg-sky-400/50" />
+                                <Plane className="w-3.5 h-3.5 rotate-45" />
+                                <span className="w-4 h-px bg-sky-400/50" />
+                              </div>
+                              <span className="text-xl font-bold tracking-wider text-[#e6edf6]">
+                                {leg.dest}
+                              </span>
                             </div>
-                            <span className="text-xs font-medium text-[#515154] capitalize">
-                              {leg.status.replace('_', ' ')}
+                            <span className="font-mono-tech text-[10px] font-semibold tracking-[0.12em] uppercase text-[#94a3b8]">
+                              {statusDisplayLabel(leg.status)}
                             </span>
                           </div>
 
-                          <div className="text-xs text-[#515154] tabular-nums flex justify-between">
-                            <span>Dep {formatUtcHm(leg.sched_dep_utc)}</span>
-                            <span>Arr {formatUtcHm(leg.sched_arr_utc)}</span>
+                          {/* Zulu Times */}
+                          <div className="font-mono-tech text-[11px] text-[#94a3b8] flex justify-between">
+                            <span>ETD <strong className="text-[#e6edf6]">{formatZuluHm(leg.sched_dep_utc)}</strong></span>
+                            <span>ETA <strong className="text-[#e6edf6]">{formatZuluHm(leg.sched_arr_utc)}</strong></span>
                           </div>
                         </div>
 
-                        {/* Calibrated Conformal Delay Bar (p10 - p50 - p90) */}
-                        <div className="space-y-1.5 pt-2 border-t border-black/[0.06]" style={barVars}>
-                          <div className="flex items-center justify-between text-xs tabular-nums">
-                            <span className="text-[#515154]">
-                              p50:{' '}
-                              <strong className="text-[#1d1d1f] font-semibold">
+                        {/* Calibrated Conformal Delay Instrument Tape */}
+                        <div className="space-y-1.5 pt-2 border-t border-[#1a2636]" style={barVars}>
+                          <div className="flex items-center justify-between font-mono-tech text-[11px]">
+                            <span className="text-[#94a3b8]">
+                              P50{' '}
+                              <strong className={`font-bold ${riskMeta.textColor}`}>
                                 {formatSignedMin(leg.p50_delay_min)}
                               </strong>
                             </span>
-                            <span className="text-[#515154]">
-                              80% CQR: [{formatSignedMin(leg.p10_delay_min)}, {formatSignedMin(leg.p90_delay_min)}]
+                            <span className="text-[#94a3b8]">
+                              CQR80 [{formatSignedMin(leg.p10_delay_min)}, {formatSignedMin(leg.p90_delay_min)}]
                             </span>
                           </div>
 
                           <div
-                            className="relative h-3 rounded-full bg-neutral-200/80 overflow-hidden"
+                            className="delay-tape-bg relative h-4 rounded-xs border border-[#243449] overflow-hidden"
                             role="img"
                             aria-label={`Predicted delay median ${formatSignedMin(leg.p50_delay_min)}, calibrated range ${formatSignedMin(leg.p10_delay_min)} to ${formatSignedMin(leg.p90_delay_min)}`}
                           >
                             {/* 0m on-time hairline */}
-                            <div className="cqr-zero-line absolute top-0 bottom-0 w-px bg-neutral-500/60" />
+                            <div className="cqr-zero-line absolute top-0 bottom-0 w-px bg-slate-400/70" />
                             {/* +15m DOT threshold hairline */}
-                            <div className="cqr-dot15-line absolute top-0 bottom-0 w-px bg-rose-500/50" />
+                            <div className="cqr-dot15-line absolute top-0 bottom-0 w-px bg-amber-400/80" />
                             {/* Calibrated [p10, p90] span */}
                             <div
-                              className={`cqr-range-fill absolute top-0.5 bottom-0.5 rounded-full border ${riskMeta.barColor}`}
+                              className={`cqr-range-fill absolute top-0.5 bottom-0.5 rounded-[1px] border ${riskMeta.barColor}`}
                             />
-                            {/* Median p50 pin */}
-                            <div className="cqr-median-pin absolute top-0 bottom-0 w-1 -ml-0.5 rounded-full bg-[#1d1d1f]" />
+                            {/* Median p50 bug */}
+                            <div className="cqr-median-pin absolute top-0 bottom-0 w-1 -ml-0.5 bg-[#e6edf6]" />
                           </div>
 
-                          <div className="flex items-center justify-between text-[11px] text-[#515154] tabular-nums pt-0.5">
-                            <span>P(&gt;15m): {Math.round(leg.prob_delay_15 * 100)}%</span>
-                            <span>P(&gt;45m): {Math.round(leg.prob_delay_45 * 100)}%</span>
+                          <div className="flex items-center justify-between font-mono-tech text-[10px] text-[#94a3b8]">
+                            <span>P(&gt;15M) <strong className="text-[#e6edf6]">{Math.round(leg.prob_delay_15 * 100)}%</strong></span>
+                            <span>P(&gt;45M) <strong className="text-[#e6edf6]">{Math.round(leg.prob_delay_45 * 100)}%</strong></span>
                           </div>
                         </div>
                       </button>
@@ -694,39 +844,47 @@ export default function App() {
           </section>
         )}
 
-        {/* Two-Column Detail Grid: Selected Leg Route-Agnostic Features + Global Hub Congestion */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: Selected Leg Feature Vector & Cascade Blast Radius */}
+        {/* Lower MFD Dual-Bay: Leg Telemetry Inspector + Hub Traffic Scope */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left MFD: Selected Leg Feature Vector & Blast Radius */}
           <article
             aria-labelledby="leg-inspector-heading"
-            className="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 border border-black/[0.07] shadow-2xs space-y-4"
+            className="lg:col-span-6 mfd-panel rounded-sm p-4 sm:p-5 space-y-4"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#1a2636]">
               <div>
-                <h2 id="leg-inspector-heading" className="text-base font-semibold text-[#1d1d1f]">
+                <div className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-sky-400">
+                  MFD-1 // LEG TELEMETRY &amp; FEATURE VECTOR
+                </div>
+                <h2
+                  id="leg-inspector-heading"
+                  className="font-mono-tech text-sm sm:text-base font-bold text-[#e6edf6] mt-0.5"
+                >
                   {selectedLeg
-                    ? `Leg ${selectedLeg.leg_number} Inspector · ${selectedLeg.flight_id} (${selectedLeg.origin} → ${selectedLeg.dest})`
-                    : 'Leg Feature Inspector'}
+                    ? `L${String(selectedLeg.leg_number).padStart(2, '0')} · ${selectedLeg.flight_id} (${selectedLeg.origin} → ${selectedLeg.dest})`
+                    : 'LEG FEATURE INSPECTOR'}
                 </h2>
-                <p className="text-xs text-[#515154] mt-0.5">
-                  Exact 10 scale-invariant features fed into native LightGBM <code>model.txt</code>
+                <p className="text-xs text-[#94a3b8] mt-0.5">
+                  10 scale-invariant inputs scored by native LightGBM{' '}
+                  <code className="font-mono-tech text-sky-300">model.txt</code>
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="font-mono-tech inline-flex items-center gap-1 px-2 py-1 rounded-xs text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-400/40 shrink-0">
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                Zero ID Leakage
+                NO ID LEAK
               </span>
             </div>
 
             {selectedLeg && (
               <>
-                <dl className="divide-y divide-black/[0.05] text-sm">
+                <dl className="mfd-inset rounded-xs divide-y divide-[#162233] text-xs">
                   {Object.entries(selectedLeg.features).map(([key, val]) => (
-                    <div key={key} className="py-2 flex items-center justify-between gap-4 tabular-nums">
-                      <dt className="text-[#515154] text-xs sm:text-sm">
-                        {FEATURE_LABELS[key] ?? key}
-                      </dt>
-                      <dd className="font-semibold text-[#1d1d1f]">
+                    <div
+                      key={key}
+                      className="px-3 py-2 flex items-center justify-between gap-4 hover:bg-[#0f1724] transition"
+                    >
+                      <dt className="text-[#94a3b8]">{FEATURE_LABELS[key] ?? key}</dt>
+                      <dd className="font-mono-tech font-semibold text-[#e6edf6]">
                         {key.includes('rate')
                           ? `${(val * 100).toFixed(1)}%`
                           : key.includes('ratio')
@@ -740,16 +898,25 @@ export default function App() {
                 </dl>
 
                 {flightInspector && flightInspector.flight_id === selectedLeg.flight_id && (
-                  <div className="rounded-xl bg-[#f5f5f7] p-3.5 text-xs text-[#515154] space-y-1">
-                    <div className="font-semibold text-[#1d1d1f]">
-                      Rotation Blast Radius (<code>/api/flight/{flightInspector.flight_id}/risk</code>)
+                  <div className="rounded-xs bg-[#101927] border border-sky-400/35 border-l-4 border-l-sky-400 p-3 text-xs space-y-1">
+                    <div className="font-mono-tech text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                      ACARS ADVISORY // BLAST RADIUS ({flightInspector.flight_id})
                     </div>
-                    <p>
-                      Upstream completed/prior legs: <strong>{flightInspector.upstream_legs.length}</strong> ·
-                      Downstream dependent legs at risk:{' '}
-                      <strong>{flightInspector.downstream_legs.length}</strong>
-                      {flightInspector.downstream_legs.length > 0 &&
-                        ` (${flightInspector.downstream_legs.map((d) => `${d.flight_id} → ${d.dest}`).join(', ')})`}
+                    <p className="text-[#cbd5e1] leading-relaxed">
+                      Upstream prior sectors:{' '}
+                      <strong className="font-mono-tech text-[#e6edf6]">
+                        {flightInspector.upstream_legs.length}
+                      </strong>{' '}
+                      · Downstream dependent sectors at risk:{' '}
+                      <strong className="font-mono-tech text-amber-300">
+                        {flightInspector.downstream_legs.length}
+                      </strong>
+                      {flightInspector.downstream_legs.length > 0 && (
+                        <span className="font-mono-tech text-[#94a3b8]">
+                          {' '}
+                          [{flightInspector.downstream_legs.map((d) => `${d.flight_id}→${d.dest}`).join(', ')}]
+                        </span>
+                      )}
                     </p>
                   </div>
                 )}
@@ -757,65 +924,91 @@ export default function App() {
             )}
           </article>
 
-          {/* Right: Hub Congestion & 1-Hour Bank Monitor */}
+          {/* Right MFD: Hub Congestion & 1-Hour Arrival Bank Scope */}
           <article
             aria-labelledby="hub-monitor-heading"
-            className="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 border border-black/[0.07] shadow-2xs space-y-4"
+            className="lg:col-span-6 mfd-panel rounded-sm p-4 sm:p-5 space-y-4"
           >
             {hub ? (
               <>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#1a2636]">
                   <div>
-                    <h2 id="hub-monitor-heading" className="text-base font-semibold text-[#1d1d1f]">
-                      Hub Congestion Monitor · {hub.iata}
+                    <div className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-amber-400">
+                      MFD-2 // SECTOR TRAFFIC &amp; ARRIVAL BANK
+                    </div>
+                    <h2
+                      id="hub-monitor-heading"
+                      className="font-mono-tech text-sm sm:text-base font-bold text-[#e6edf6] mt-0.5 flex items-center gap-2"
+                    >
+                      <Gauge className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                      HUB CONGESTION SCOPE · {hub.iata}
                     </h2>
-                    <p className="text-xs text-[#515154] mt-0.5">
+                    <p className="text-xs text-[#94a3b8] mt-0.5">
                       Rolling 1-hour scheduled bank density &amp; inbound arrival delay cascade
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums bg-[#f5f5f7] text-[#1d1d1f]">
-                    {hub.active_tails_count} active tails
+                  <span className="font-mono-tech px-2 py-1 rounded-xs text-[11px] font-semibold bg-[#121c2a] text-sky-300 border border-[#2a3b52] shrink-0">
+                    {hub.active_tails_count} TAILS
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-3 gap-3">
-                  <div className="rounded-xl bg-[#f5f5f7] p-3 tabular-nums">
-                    <dt className="text-xs text-[#515154]">Congestion Ratio</dt>
-                    <dd className="text-lg font-semibold text-[#1d1d1f] mt-0.5">
+                {/* 3 Recessed Hub Instruments */}
+                <dl className="grid grid-cols-3 gap-2.5 font-mono-tech">
+                  <div className="mfd-inset rounded-xs p-2.5">
+                    <dt className="text-[10px] uppercase tracking-[0.1em] text-[#94a3b8]">CONGESTION</dt>
+                    <dd
+                      className={`text-lg font-bold mt-0.5 ${
+                        hub.congestion_ratio >= 1.25 ? 'text-amber-300' : 'text-sky-300'
+                      }`}
+                    >
                       {hub.congestion_ratio.toFixed(2)}×
                     </dd>
-                    <dd className="text-[11px] text-[#515154]">
-                      {hub.current_1h_movements} moves / {hub.baseline_median_hourly.toFixed(0)} med
+                    <dd className="text-[10px] text-[#94a3b8]">
+                      {hub.current_1h_movements} / {hub.baseline_median_hourly.toFixed(0)} MED
                     </dd>
                   </div>
-                  <div className="rounded-xl bg-[#f5f5f7] p-3 tabular-nums">
-                    <dt className="text-xs text-[#515154]">1h Inbound Delayed</dt>
-                    <dd className="text-lg font-semibold text-[#1d1d1f] mt-0.5">
+                  <div className="mfd-inset rounded-xs p-2.5">
+                    <dt className="text-[10px] uppercase tracking-[0.1em] text-[#94a3b8]">1H INB DELAY</dt>
+                    <dd
+                      className={`text-lg font-bold mt-0.5 ${
+                        hub.inbound_delay_rate_1h >= 0.35 ? 'text-rose-300' : 'text-emerald-300'
+                      }`}
+                    >
                       {Math.round(hub.inbound_delay_rate_1h * 100)}%
                     </dd>
-                    <dd className="text-[11px] text-[#515154]">
-                      {hub.delayed_inbound_count_1h} of {hub.total_inbound_count_1h} (&gt;15m)
+                    <dd className="text-[10px] text-[#94a3b8]">
+                      {hub.delayed_inbound_count_1h} OF {hub.total_inbound_count_1h} (&gt;15M)
                     </dd>
                   </div>
-                  <div className="rounded-xl bg-[#f5f5f7] p-3 tabular-nums">
-                    <dt className="text-xs text-[#515154]">Snapshot UTC</dt>
-                    <dd className="text-lg font-semibold text-[#1d1d1f] mt-0.5">
-                      {formatUtcHm(hub.reference_clock_utc).replace(' UTC', '')}
+                  <div className="mfd-inset rounded-xs p-2.5">
+                    <dt className="text-[10px] uppercase tracking-[0.1em] text-[#94a3b8]">SNAPSHOT</dt>
+                    <dd className="text-lg font-bold text-amber-300 mt-0.5">
+                      {formatZuluHm(hub.reference_clock_utc)}
                     </dd>
-                    <dd className="text-[11px] text-[#515154]">UTC Zulu</dd>
+                    <dd className="text-[10px] text-[#94a3b8]">UTC ZULU</dd>
                   </div>
                 </dl>
 
-                {/* Hourly Bank Congestion Sparkbars */}
+                {/* Hourly Bank Congestion Scope */}
                 <div className="space-y-1.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#515154]">
-                    Hourly Schedule Bank Profile (05:00–22:00 UTC)
-                  </h3>
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-mono-tech text-[10px] font-semibold uppercase tracking-[0.14em] text-[#94a3b8]">
+                      HOURLY BANK PROFILE (05Z–22Z)
+                    </h3>
+                    <span className="font-mono-tech text-[10px] text-[#7c8ea6]">
+                      AMBER ≥ 1.25× SATURATION
+                    </span>
+                  </div>
                   <div
-                    className="h-20 flex items-end gap-1 pt-2 px-2 rounded-xl bg-[#f5f5f7]"
+                    className="mfd-inset relative h-24 flex items-end gap-1 pt-3 pb-1 px-2 rounded-xs"
                     role="img"
                     aria-label={`Hourly congestion profile at ${hub.iata}`}
                   >
+                    {/* 1.0x Baseline reference line */}
+                    <div
+                      className="absolute left-2 right-2 bottom-[48%] border-t border-dashed border-slate-500/45 pointer-events-none"
+                      aria-hidden="true"
+                    />
                     {hub.hourly_profile.map((pt) => {
                       const heightPct = Math.max(8, Math.min(100, (pt.congestion_ratio / 2.2) * 100));
                       const colStyle = { '--col-height': `${heightPct.toFixed(1)}%` } as React.CSSProperties;
@@ -824,12 +1017,14 @@ export default function App() {
                         <div key={pt.hour_utc} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
                           <div
                             style={colStyle}
-                            className={`congestion-col-fill w-full rounded-t-sm transition-all ${
-                              isPeak ? 'bg-[#0071e3]' : 'bg-neutral-400/70'
+                            className={`congestion-col-fill w-full rounded-t-[1px] transition-all ${
+                              isPeak
+                                ? 'bg-amber-400/85 border-t border-amber-200'
+                                : 'bg-sky-500/55 border-t border-sky-300/60'
                             }`}
                           />
-                          <span className="text-[9px] text-[#515154] tabular-nums">
-                            {pt.hour_utc % 3 === 0 ? String(pt.hour_utc).padStart(2, '0') : ''}
+                          <span className="font-mono-tech text-[9px] text-[#94a3b8]">
+                            {pt.hour_utc % 3 === 0 ? `${String(pt.hour_utc).padStart(2, '0')}Z` : ''}
                           </span>
                         </div>
                       );
@@ -837,118 +1032,136 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* High-Risk Departures Table */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#515154]">
-                    Highest-Risk Hub Departures (Select to Load Tail Chain)
+                {/* FIDS-Style High-Risk Departures Queue */}
+                <div className="space-y-1.5">
+                  <h3 className="font-mono-tech text-[10px] font-semibold uppercase tracking-[0.14em] text-[#94a3b8]">
+                    HIGH-RISK DEPARTURE QUEUE (SELECT TO LOAD TAIL)
                   </h3>
-                  <div className="max-h-48 overflow-y-auto divide-y divide-black/[0.05] border border-black/[0.06] rounded-xl">
-                    {hub.departures.slice(0, 8).map((dep) => {
-                      const meta = riskBadgeMeta(dep.risk_tier);
-                      return (
-                        <button
-                          key={`${dep.flight_id}-${dep.sched_dep_utc}`}
-                          type="button"
-                          onClick={() => setActiveTail(dep.tail_num)}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-[#f5f5f7] transition flex items-center justify-between gap-2 cursor-pointer text-xs tabular-nums"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-[#1d1d1f]">{dep.flight_id}</span>
-                            <span className="text-[#515154]">→ {dep.dest}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-[#515154]">
-                              {dep.tail_num} (Leg {dep.leg_number})
+                  <div className="mfd-inset rounded-xs overflow-hidden">
+                    <div className="grid grid-cols-12 px-3 py-1.5 bg-[#0d1520] border-b border-[#1f2d40] font-mono-tech text-[10px] uppercase tracking-wider text-[#7c8ea6]">
+                      <span className="col-span-3">FLT</span>
+                      <span className="col-span-2">DEST</span>
+                      <span className="col-span-3">TAIL</span>
+                      <span className="col-span-2 text-right">P&gt;15</span>
+                      <span className="col-span-2 text-right">P50</span>
+                    </div>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-[#162233]">
+                      {hub.departures.slice(0, 8).map((dep) => {
+                        const meta = riskBadgeMeta(dep.risk_tier);
+                        return (
+                          <button
+                            key={`${dep.flight_id}-${dep.sched_dep_utc}`}
+                            type="button"
+                            onClick={() => setActiveTail(dep.tail_num)}
+                            className="w-full grid grid-cols-12 items-center px-3 py-2 text-left hover:bg-[#131e2e] transition cursor-pointer font-mono-tech text-xs"
+                          >
+                            <span className="col-span-3 font-bold text-[#e6edf6]">{dep.flight_id}</span>
+                            <span className="col-span-2 text-sky-300">{dep.dest}</span>
+                            <span className="col-span-3 text-[#94a3b8] truncate">
+                              {dep.tail_num} <span className="text-[10px]">L{dep.leg_number}</span>
                             </span>
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-[#515154]">
-                              P(&gt;15m) <strong className="text-[#1d1d1f]">{Math.round(dep.prob_delay_15 * 100)}%</strong>
+                            <span className="col-span-2 text-right font-semibold text-[#e6edf6]">
+                              {Math.round(dep.prob_delay_15 * 100)}%
                             </span>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.className}`}>
-                              p50 {formatSignedMin(dep.p50_delay_min)}
+                            <span className="col-span-2 text-right">
+                              <span
+                                className={`inline-block px-1.5 py-0.5 rounded-xs text-[10px] font-bold border ${meta.badgeClass}`}
+                              >
+                                {formatSignedMin(dep.p50_delay_min)}
+                              </span>
                             </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </>
             ) : (
-              <p className="text-sm text-[#515154]">Loading hub congestion…</p>
+              <p className="font-mono-tech text-xs text-[#94a3b8]">SYNCING HUB CONGESTION TELEMETRY…</p>
             )}
           </article>
         </div>
 
-        {/* Native Disclosure: Model Calibration, Feature Importance & Zero-Shot Hub Transfer */}
+        {/* Native Disclosure: Model Validation, Conformal CQR & Ablation Spec */}
         {catalog && (
           <section aria-label="Model validation and ablation metrics">
-            <details className="bg-white rounded-2xl border border-black/[0.07] shadow-2xs p-5">
-              <summary className="font-semibold text-sm text-[#1d1d1f] cursor-pointer select-none flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#0071e3]" aria-hidden="true" />
-                Model Validation, Conformal Calibration &amp; Zero-Shot Global Hub Transferability
+            <details className="mfd-panel rounded-sm p-4">
+              <summary className="font-mono-tech font-semibold text-xs uppercase tracking-[0.12em] text-[#e6edf6] cursor-pointer select-none flex items-center gap-2">
+                <Layers className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                MODEL SPEC // CONFORMAL CQR CALIBRATION &amp; ZERO-SHOT HUB TRANSFERABILITY
               </summary>
 
-              <div className="mt-4 pt-4 border-t border-black/[0.06] grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
-                <div className="space-y-2 tabular-nums">
-                  <h3 className="font-semibold text-[#1d1d1f] flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5 text-[#0071e3]" aria-hidden="true" />
-                    Conformal CQR &amp; Out-of-Time Test
+              <div className="mt-4 pt-4 border-t border-[#1a2636] grid grid-cols-1 md:grid-cols-3 gap-5 text-xs">
+                <div className="mfd-inset rounded-xs p-3.5 space-y-2 font-mono-tech">
+                  <h3 className="font-bold text-sky-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                    CONFORMAL CQR &amp; TEST
                   </h3>
-                  <p className="text-[#515154]">
+                  <p className="text-[#94a3b8] font-sans">
                     Trained on {catalog.model_card.test_metrics.n_train.toLocaleString()} US BTS legs, calibrated on{' '}
                     {catalog.model_card.test_metrics.n_calibration.toLocaleString()}, tested on{' '}
                     {catalog.model_card.test_metrics.n_test.toLocaleString()}.
                   </p>
-                  <ul className="space-y-1 text-[#1d1d1f]">
-                    <li>AUC (&gt;15 min arrival delay): <strong>{catalog.model_card.test_metrics.auc_delay_15}</strong></li>
-                    <li>AUC (&gt;45 min severe delay): <strong>{catalog.model_card.test_metrics.auc_delay_45}</strong></li>
+                  <ul className="space-y-1 text-[#cbd5e1]">
                     <li>
-                      80% Interval Empirical Coverage:{' '}
-                      <strong>{(catalog.model_card.conformal_cqr.calibrated_test_coverage_80 * 100).toFixed(1)}%</strong>{' '}
+                      AUC (&gt;15m): <strong className="text-[#e6edf6]">{catalog.model_card.test_metrics.auc_delay_15}</strong>
+                    </li>
+                    <li>
+                      AUC (&gt;45m): <strong className="text-[#e6edf6]">{catalog.model_card.test_metrics.auc_delay_45}</strong>
+                    </li>
+                    <li>
+                      80% CQR Coverage:{' '}
+                      <strong className="text-emerald-300">
+                        {(catalog.model_card.conformal_cqr.calibrated_test_coverage_80 * 100).toFixed(1)}%
+                      </strong>{' '}
                       (q̂ = +{catalog.model_card.conformal_cqr.q_hat_80_min}m)
                     </li>
-                    <li>Median p50 MAE: <strong>{catalog.model_card.test_metrics.mae_p50_min} min</strong></li>
+                    <li>
+                      Median p50 MAE:{' '}
+                      <strong className="text-[#e6edf6]">{catalog.model_card.test_metrics.mae_p50_min}m</strong>
+                    </li>
                   </ul>
                 </div>
 
-                <div className="space-y-2 tabular-nums">
-                  <h3 className="font-semibold text-[#1d1d1f]">Feature-Group Ablation Study</h3>
-                  <ul className="space-y-1.5 text-[#515154]">
+                <div className="mfd-inset rounded-xs p-3.5 space-y-2 font-mono-tech">
+                  <h3 className="font-bold text-amber-300 uppercase tracking-wider">ABLATION STUDY</h3>
+                  <ul className="space-y-1.5 text-[#94a3b8]">
                     <li>
                       1. Schedule Only: AUC₁₅{' '}
-                      <strong className="text-[#1d1d1f]">
+                      <strong className="text-[#e6edf6]">
                         {catalog.model_card.ablations['1_schedule_only']?.auc_delay_15}
                       </strong>{' '}
                       · AUC₄₅{' '}
-                      <strong className="text-[#1d1d1f]">
+                      <strong className="text-[#e6edf6]">
                         {catalog.model_card.ablations['1_schedule_only']?.auc_delay_45}
                       </strong>
                     </li>
                     <li>
-                      2. + Rotation &amp; Slack: AUC₁₅{' '}
-                      <strong className="text-[#1d1d1f]">
+                      2. + Rotation Slack: AUC₁₅{' '}
+                      <strong className="text-[#e6edf6]">
                         {catalog.model_card.ablations['2_schedule_plus_rotation_slack']?.auc_delay_15}
                       </strong>{' '}
                       · AUC₄₅{' '}
-                      <strong className="text-[#1d1d1f]">
+                      <strong className="text-[#e6edf6]">
                         {catalog.model_card.ablations['2_schedule_plus_rotation_slack']?.auc_delay_45}
                       </strong>
                     </li>
                     <li>
-                      3. + Hub Congestion (Full): AUC₁₅{' '}
-                      <strong className="text-[#1d1d1f]">{catalog.model_card.test_metrics.auc_delay_15}</strong> · AUC₄₅{' '}
-                      <strong className="text-[#1d1d1f]">{catalog.model_card.test_metrics.auc_delay_45}</strong>
+                      3. + Hub Congestion: AUC₁₅{' '}
+                      <strong className="text-sky-300">{catalog.model_card.test_metrics.auc_delay_15}</strong> · AUC₄₅{' '}
+                      <strong className="text-sky-300">{catalog.model_card.test_metrics.auc_delay_45}</strong>
                     </li>
-                    <li className="pt-1 text-emerald-800 font-medium">
-                      Zero-Shot Unseen Hubs ({catalog.model_card.zero_shot_hub_transfer.held_out_hubs.join(', ')} held
-                      out): AUC₄₅ = {catalog.model_card.zero_shot_hub_transfer.metrics.auc_delay_45}
+                    <li className="pt-1.5 border-t border-[#1a2636] text-emerald-300 font-semibold">
+                      Zero-Shot Unseen Hubs ({catalog.model_card.zero_shot_hub_transfer.held_out_hubs.join(', ')}):
+                      AUC₄₅ = {catalog.model_card.zero_shot_hub_transfer.metrics.auc_delay_45}
                     </li>
                   </ul>
                 </div>
 
-                <div className="space-y-2 tabular-nums">
-                  <h3 className="font-semibold text-[#1d1d1f]">Top LightGBM Gain Shares</h3>
-                  <ul className="space-y-1.5">
+                <div className="mfd-inset rounded-xs p-3.5 space-y-2 font-mono-tech">
+                  <h3 className="font-bold text-sky-300 uppercase tracking-wider">LIGHTGBM GAIN SHARES</h3>
+                  <ul className="space-y-2">
                     {Object.entries(catalog.model_card.feature_importance)
                       .sort((a, b) => b[1] - a[1])
                       .slice(0, 5)
@@ -957,13 +1170,13 @@ export default function App() {
                           '--imp-width': `${Math.min(100, share * 280).toFixed(1)}%`,
                         } as React.CSSProperties;
                         return (
-                          <li key={fname} className="space-y-0.5">
+                          <li key={fname} className="space-y-1">
                             <div className="flex justify-between text-[11px]">
-                              <span className="text-[#515154]">{fname}</span>
-                              <span className="font-semibold text-[#1d1d1f]">{(share * 100).toFixed(1)}%</span>
+                              <span className="text-[#94a3b8] truncate pr-2">{fname}</span>
+                              <span className="font-semibold text-[#e6edf6]">{(share * 100).toFixed(1)}%</span>
                             </div>
-                            <div className="h-1.5 rounded-full bg-neutral-100 overflow-hidden">
-                              <div style={impStyle} className="importance-bar-fill h-full rounded-full bg-[#0071e3]" />
+                            <div className="h-1.5 rounded-[1px] bg-[#070b10] border border-[#1f2d40] overflow-hidden">
+                              <div style={impStyle} className="importance-bar-fill h-full bg-sky-400" />
                             </div>
                           </li>
                         );
@@ -976,9 +1189,9 @@ export default function App() {
         )}
       </main>
 
-      <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 text-xs text-[#515154] flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06]">
-        <span>TailGraph · Stateless LightGBM + In-Memory Rotation Graph</span>
-        <span>Zero External Databases · Ready for Vercel Serverless (&lt;250 MB)</span>
+      <footer className="max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-3.5 font-mono-tech text-[11px] text-[#7c8ea6] flex flex-wrap items-center justify-between gap-2 border-t border-[#1a2636]">
+        <span>TAILGRAPH OCC // STATELESS LIGHTGBM + IN-MEMORY ROTATION GRAPH</span>
+        <span>ZERO EXTERNAL DB · VERCEL SERVERLESS (&lt;250 MB)</span>
       </footer>
     </div>
   );
