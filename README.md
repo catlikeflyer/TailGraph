@@ -27,6 +27,7 @@
 
 3. **Minimalist UI (`frontend/` — React 19 + Vite + Tailwind CSS + `vercel.json`):**
    - Tail/flight/hub omni-search, horizontal aircraft rotation timeline with turnaround slack deficit/absorption connectors, calibrated `p10`–`p50`–`p90` CQR risk bars, Replay clock stepper, Hub Congestion Monitor, and Replay vs. Global Live toggle.
+   - See [docs/UI_AND_DATA_GUIDE.md](docs/UI_AND_DATA_GUIDE.md) for a detailed walkthrough of how to read every indicator, chart, and metric in the UI.
 
 ---
 
