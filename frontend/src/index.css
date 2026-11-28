@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root {
+  --accent-color: #0071e3;
+  --focus-color: #0051a8;
+  --canvas-bg: #f5f5f7;
+  --surface-bg: #ffffff;
+  --ink-primary: #1d1d1f;
+  --ink-secondary: #515154;
+  --border-hairline: rgba(0, 0, 0, 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--canvas-bg);
+  color: var(--ink-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native HTML switch control + progressive enhancement per modern-web-guidance `switch` */
+input[type="checkbox"][switch] {
+  accent-color: var(--accent-color, #0071e3);
+  margin: 0;
+  cursor: pointer;
+}
+
+input[type="checkbox"][switch]:focus-visible {
+  outline: 3px solid var(--focus-color, #0051a8);
+  outline-offset: 4px;
+}
+
+/* Accessible form controls & 48px/52px tap targets per modern-web-guidance `forms` */
+.search-field-input {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+}
+
+.tap-target {
+  min-height: 48px;
+}
+
+@media (pointer: coarse) {
+  .search-field-input,
+  .tap-target {
+    min-height: 52px;
+  }
+}
+
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--focus-color, #0051a8);
+  outline-offset: 2px;
+}
+
+/* Data-driven CSS Custom Property bars per modern-web-guidance `html` */
+.cqr-range-fill {
+  left: var(--bar-left, 20%);
+  width: var(--bar-width, 30%);
+}
+
+.cqr-median-pin {
+  left: var(--p50-left, 35%);
+}
+
+.cqr-zero-line {
+  left: var(--zero-left, 25%);
+}
+
+.cqr-dot15-line {
+  left: var(--dot15-left, 38.6%);
+}
+
+.congestion-col-fill {
+  height: var(--col-height, 25%);
+}
+
+.importance-bar-fill {
+  width: var(--imp-width, 10%);
+}

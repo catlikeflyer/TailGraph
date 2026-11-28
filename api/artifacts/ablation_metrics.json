@@ -1,0 +1,40 @@
+{
+  "ablations": {
+    "1_schedule_only": {
+      "auc_delay_15": 0.6203,
+      "auc_delay_45": 0.6311,
+      "brier_delay_15": 0.1713,
+      "mae_p50_min": 26.446
+    },
+    "2_schedule_plus_rotation_slack": {
+      "auc_delay_15": 0.793,
+      "auc_delay_45": 0.8317,
+      "brier_delay_15": 0.1179,
+      "mae_p50_min": 20.092
+    },
+    "3_full_route_agnostic_tailgraph": {
+      "n_train": 4484213,
+      "n_calibration": 1175581,
+      "n_test": 1219686,
+      "auc_delay_15": 0.8096,
+      "auc_delay_45": 0.8474,
+      "brier_delay_15": 0.115,
+      "brier_delay_45": 0.0598,
+      "mae_p50_min": 19.836
+    }
+  },
+  "zero_shot_hub_transfer_validation": {
+    "held_out_hubs": [
+      "JFK",
+      "LAX",
+      "SFO"
+    ],
+    "n_unseen_hub_test_flights": 144601,
+    "metrics": {
+      "auc_delay_15": 0.764,
+      "auc_delay_45": 0.8053,
+      "brier_delay_15": 0.1265,
+      "mae_p50_min": 21.394
+    }
+  }
+}

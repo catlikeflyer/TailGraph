@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.0.0",
+  "trained_on": "US_BTS_OnTime_Performance",
+  "route_agnostic": true,
+  "feature_names": [
+    "prev_leg_arr_delay_min",
+    "turnaround_slack_min",
+    "effective_slack_min",
+    "leg_number_of_day",
+    "origin_inbound_delay_rate_1h",
+    "origin_congestion_ratio",
+    "dest_congestion_ratio",
+    "sched_block_min",
+    "hour_of_day",
+    "day_of_week"
+  ],
+  "conformal_cqr": {
+    "target_coverage": 0.8,
+    "q_hat_80_min": -0.7014,
+    "q_hat_90_min": 5.5706,
+    "uncalibrated_test_coverage_80": 0.7867,
+    "calibrated_test_coverage_80": 0.7714,
+    "median_interval_width_min": 43.57
+  },
+  "probability_calibration": {
+    "delay_15": {
+      "coef": 1.04014,
+      "intercept": -0.10598
+    },
+    "delay_45": {
+      "coef": 1.03034,
+      "intercept": -0.17703
+    }
+  },
+  "test_metrics": {
+    "n_train": 4484213,
+    "n_calibration": 1175581,
+    "n_test": 1219686,
+    "auc_delay_15": 0.8096,
+    "auc_delay_45": 0.8474,
+    "brier_delay_15": 0.115,
+    "brier_delay_45": 0.0598,
+    "mae_p50_min": 19.836
+  },
+  "feature_importance_gain_share": {
+    "prev_leg_arr_delay_min": 0.173,
+    "turnaround_slack_min": 0.0567,
+    "effective_slack_min": 0.634,
+    "leg_number_of_day": 0.0053,
+    "origin_inbound_delay_rate_1h": 0.0637,
+    "origin_congestion_ratio": 0.008,
+    "dest_congestion_ratio": 0.0142,
+    "sched_block_min": 0.0196,
+    "hour_of_day": 0.0215,
+    "day_of_week": 0.004
+  }
+}
